@@ -26,7 +26,7 @@
  */
 
 /** Bump to evict everything a previous version cached. */
-const VERSION = "v3";
+const VERSION = "v4";
 const SHELL = `pulse-shell-${VERSION}`;
 const ASSETS = `pulse-assets-${VERSION}`;
 const MINE = [SHELL, ASSETS];
@@ -37,34 +37,39 @@ const SHELL_URL = "/";
 const ASSET_PATHS = ["/assets/", "/fonts/", "/icons/"];
 const ASSET_FILES = ["/favicon.svg", "/manifest.webmanifest"];
 /** Not fingerprinted but part of the shell (theme and language before paint): network first, like the page. */
-const SHELL_FILES = ["/theme.js"];
+const SHELL_FILES = ["/theme.js", "/splash/splash.css"];
 
 /**
  * The shell, plus the files it names. This worker is a plain file the bundler
  * never sees, so it reads this build's fingerprinted filenames back out of the
  * HTML it just fetched. Without that, a first visit that goes offline would
- * reopen to an unstyled page.
+ * reopen to an unstyled page. The page goes in last: until every file it needs
+ * is here, the copy from before stays, which is whole.
  */
-async function precacheShell() {
-  const cache = await caches.open(SHELL);
-  const response = await fetch(SHELL_URL, { cache: "reload" });
-  if (!storable(response)) return;
-  await cache.put(SHELL_URL, response.clone());
-
-  const html = await response.text();
+async function keepShell(response) {
+  const html = await response.clone().text();
   const referenced = [...html.matchAll(/["'(](\/(?:assets|fonts|icons)\/[A-Za-z0-9._-]+)["')]/g)].map((m) => m[1]);
-  await Promise.all(SHELL_FILES.map((href) => cache.add(new Request(href, { cache: "reload" })).catch(() => undefined)));
+  const shell = await caches.open(SHELL);
+  await Promise.all(SHELL_FILES.map((href) => shell.add(new Request(href, { cache: "reload" }))));
 
   const assets = await caches.open(ASSETS);
   await Promise.all(
-    [...new Set([...referenced, ...ASSET_FILES])].map((href) =>
-      assets.add(new Request(href, { cache: "reload" })).catch(() => undefined),
-    ),
+    [...new Set([...referenced, ...ASSET_FILES])].map(async (href) => {
+      if (!(await assets.match(href))) await assets.add(new Request(href, { cache: "reload" }));
+    }),
   );
+  await shell.put(SHELL_URL, response);
 }
 
+async function precacheShell() {
+  const response = await fetch(SHELL_URL, { cache: "reload" });
+  if (!storable(response)) throw new Error("no page to keep");
+  await keepShell(response);
+}
+
+// A download that fails fails the install: the worker before, and its copy, stay in charge.
 self.addEventListener("install", (event) => {
-  event.waitUntil(precacheShell().catch(() => undefined).then(() => self.skipWaiting()));
+  event.waitUntil(precacheShell().then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -121,8 +126,7 @@ self.addEventListener("fetch", (event) => {
         try {
           const response = await fetch(SHELL_URL, { cache: "no-store", credentials: "same-origin" });
           if (storable(response)) {
-            const copy = response.clone();
-            void caches.open(SHELL).then((cache) => cache.put(SHELL_URL, copy));
+            event.waitUntil(keepShell(response.clone()).catch(() => undefined));
           }
           return response;
         } catch {

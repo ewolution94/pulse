@@ -21,7 +21,7 @@ export function ServiceRow({ service, now, live }: ServiceRowProps) {
   // Why the latest check failed: a code like ECONNREFUSED, or the status it got.
   const failure =
     service.state === "down" && service.current
-      ? service.current.error ?? (service.current.httpStatus !== null ? `HTTP ${service.current.httpStatus}` : null)
+      ? t.failure(service.current.error) ?? (service.current.httpStatus !== null ? `HTTP ${service.current.httpStatus}` : null)
       : null;
 
   return (

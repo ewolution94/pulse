@@ -65,7 +65,9 @@ Only `id`, `name`, and `url` are required. `id` must be stable and unique —
 it's the key uptime history is stored under, so renaming a service's `id`
 starts its history over. See `data/services.example.json` for more examples.
 
-Changes are picked up on the **next poll cycle** — no restart needed.
+Changes are picked up on the **next poll cycle** — no restart needed. A file that
+can't be read (a typo) changes nothing: the services from before go on being checked,
+and the log says why. Only a service missing from a readable file loses its history.
 
 | Field            | Required | Notes                                                             |
 | ---------------- | -------- | ------------------------------------------------------------------ |
@@ -101,8 +103,11 @@ Checks, the same ones CI runs:
 ```bash
 npm run check --prefix server && npm run check --prefix client
 npm run lint --prefix client
-npm test --prefix server       # the state rules
+npm test --prefix server       # the state rules, the history file
 ```
+
+The browser tests (`tests/e2e/app.mjs`) run with Folio's runner before a push, local only:
+`node folio/e2e/run.mjs pulse` from `development/`.
 
 ## Deploying
 
@@ -195,7 +200,7 @@ pulse/
 │   ├── census.ts          forwards /_e.js and /_e to Census (+ census.test.ts)
 │   ├── config.ts          env vars, services.json loading/validation
 │   ├── healthCheck.ts     a single HTTP check with timeout
-│   ├── historyStore.ts    daily-aggregate history persistence
+│   ├── historyStore.ts    daily-aggregate history persistence (+ historyStore.test.ts)
 │   ├── index.ts           poll loop, API + SSE, headers, static serving
 │   ├── state.ts           down / degraded / operational / unknown (+ state.test.ts)
 │   └── types.ts

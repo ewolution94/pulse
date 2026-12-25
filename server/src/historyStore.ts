@@ -6,28 +6,52 @@ type HistoryMap = Record<string, ServiceHistory>;
 
 const RECENT_LIMIT = 200;
 
+/** Read once, then kept here: every round adds to it and writes the file once. */
+let history: HistoryMap | null = null;
+
+/**
+ * Ninety days can't be measured again, so a file that is there but can't be read is never
+ * written over: it's set aside, and what follows starts a new one beside it.
+ */
 function readAll(): HistoryMap {
+  let raw: string;
   try {
-    const raw = fs.readFileSync(HISTORY_FILE, "utf8");
+    raw = fs.readFileSync(HISTORY_FILE, "utf8");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw err; // there, but not readable right now: this round fails, the next one tries again
+  }
+  try {
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
+    const ok = Object.entries(parsed as HistoryMap).filter(([, h]) => Array.isArray(h?.recent) && Array.isArray(h?.days));
+    return Object.fromEntries(ok);
+  } catch (err) {
+    const aside = `${HISTORY_FILE}.unreadable-${Date.now()}`;
+    fs.renameSync(HISTORY_FILE, aside);
+    console.error(`[pulse] history.json can't be read, set aside as ${aside}:`, err);
     return {};
   }
 }
 
+/** Beside the file, then in its place: a stop halfway leaves the one before. */
 function writeAll(data: HistoryMap): void {
-  fs.writeFileSync(HISTORY_FILE, JSON.stringify(data), "utf8");
+  const next = `${HISTORY_FILE}.tmp`;
+  const file = fs.openSync(next, "w");
+  try {
+    fs.writeFileSync(file, JSON.stringify(data), "utf8");
+    fs.fsyncSync(file);
+  } finally {
+    fs.closeSync(file);
+  }
+  fs.renameSync(next, HISTORY_FILE);
 }
 
 function todayKey(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
-export function recordCheck(serviceId: string, check: RecentCheck): ServiceHistory {
-  const all = readAll();
-  const existing: ServiceHistory = all[serviceId] ?? { recent: [], days: [] };
-
+function add(existing: ServiceHistory, check: RecentCheck): ServiceHistory {
   const recent = [...existing.recent, check].slice(-RECENT_LIMIT);
 
   const date = todayKey(new Date(check.timestamp));
@@ -57,31 +81,28 @@ export function recordCheck(serviceId: string, check: RecentCheck): ServiceHisto
   }
 
   days.sort((a, b) => a.date.localeCompare(b.date));
-  const trimmedDays = days.slice(-RETENTION_DAYS);
-
-  const updated: ServiceHistory = { recent, days: trimmedDays };
-  all[serviceId] = updated;
-  writeAll(all);
-  return updated;
+  return { recent, days: days.slice(-RETENTION_DAYS) };
 }
 
-export function getHistory(serviceId: string): ServiceHistory {
-  const all = readAll();
-  return all[serviceId] ?? { recent: [], days: [] };
-}
-
-// Keeps history.json from growing forever with entries for services that
-// have since been removed from services.json.
-export function pruneRemovedServices(activeIds: Set<string>): void {
-  const all = readAll();
-  let changed = false;
-  for (const id of Object.keys(all)) {
-    if (!activeIds.has(id)) {
-      delete all[id];
-      changed = true;
-    }
+/**
+ * Adds one round's checks and returns every service's history. `prune` drops the services that
+ * weren't in the round, so history.json doesn't grow with ones long removed: only for a round
+ * whose services.json was read, never for one that went by the list before.
+ */
+export function recordRound(checks: Map<string, RecentCheck>, prune: boolean): HistoryMap {
+  const all: HistoryMap = { ...(history ??= readAll()) };
+  if (prune) {
+    for (const id of Object.keys(all)) if (!checks.has(id)) delete all[id];
   }
-  if (changed) writeAll(all);
+  for (const [id, check] of checks) all[id] = add(all[id] ?? { recent: [], days: [] }, check);
+  history = all;
+  try {
+    writeAll(all);
+  } catch (err) {
+    // A full disk: the page still shows this round, and the next one writes both.
+    console.error("[pulse] failed to write history.json:", err);
+  }
+  return all;
 }
 
 export function toAvgResponseMs(day: DayAggregate): number | null {

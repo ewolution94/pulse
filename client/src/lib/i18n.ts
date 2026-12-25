@@ -33,6 +33,8 @@ export interface Strings {
   upOf: (up: number, total: number) => string;
   median: (ms: string) => string;
   checked: (sec: number) => string;
+  /** The two failures that are words (server/src/healthCheck.ts); a code stays a code. */
+  failure: (error: string | null) => string | null;
   ms: (ms: number) => string;
   pct: (pct: number) => string;
   uptime: (pct: string) => string;
@@ -69,6 +71,7 @@ const EN: Strings = {
   upOf: (up, total) => `${up} of ${total} up`,
   median: (ms) => `${ms} median`,
   checked: (sec) => `checked ${agoEn(sec)}`,
+  failure: (error) => error,
   ms: (ms) => `${number("en-GB", ms, 0)} ms`,
   pct: (pct) => `${number("en-GB", pct, 2)}%`,
   uptime: (pct) => `${pct} uptime`,
@@ -104,6 +107,8 @@ const DE: Strings = {
   upOf: (up, total) => `${up} von ${total} erreichbar`,
   median: (ms) => `Median ${ms}`,
   checked: (sec) => (sec < 5 ? "gerade geprüft" : `geprüft ${agoDe(sec)}`),
+  failure: (error) =>
+    error === "Timed out" ? "Zeit überschritten" : error === "Request failed" ? "Anfrage fehlgeschlagen" : error,
   ms: (ms) => `${number("de-DE", ms, 0)} ms`,
   pct: (pct) => `${number("de-DE", pct, 2)} %`,
   uptime: (pct) => `${pct} verfügbar`,

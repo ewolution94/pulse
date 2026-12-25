@@ -60,8 +60,10 @@ function useScrolled(threshold = 8) {
 }
 
 export default function App() {
-  const { status, connection, receivedAt, stale: disconnected } = useStatus();
-  const now = useClock();
+  const { status, connection, clockOffset, stale: disconnected } = useStatus();
+  // On the server's clock, like every time in the status: a phone that runs five minutes late
+  // would otherwise call a check from an hour ago "just now".
+  const now = useClock() + clockOffset;
   const scrolled = useScrolled();
   const [theme, setTheme] = useState<ThemePref>(readTheme);
   const [langPref, setLangPref] = useState<LangPref>(readLang);
@@ -109,9 +111,10 @@ export default function App() {
   };
 
   // A stream can stay open while the server behind it stops polling. Three
-  // missed cycles and the page stops presenting what it has as current (the
+  // missed rounds (by when the status was made, not when it arrived: a page opened onto a
+  // stopped server gets an old one at once) and the page stops presenting what it has as current (the
   // server's /healthz uses the same three: state.ts → publishing).
-  const overdue = status !== null && receivedAt !== null && now - receivedAt > 3 * status.pollIntervalMs;
+  const overdue = status !== null && now - status.generatedAt > 3 * status.pollIntervalMs;
   const stale = disconnected || overdue;
 
   const grouped = useMemo(() => groupServices(status?.services ?? []), [status]);

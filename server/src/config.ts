@@ -23,12 +23,15 @@ function ensureDataDir(): void {
 // (adding/removing a service on the NAS) take effect on the next check with
 // no restart needed, and this stays correct even if the file is edited via
 // something that doesn't preserve inode identity (many editors do on save).
-export function loadServices(): ServiceConfig[] {
-  ensureDataDir();
+//
+// null when the file can't be read (a typo, or a save caught halfway): not an empty list, which
+// would mean every service was removed, its history with it.
+export function loadServices(): ServiceConfig[] | null {
   try {
+    ensureDataDir();
     const raw = fs.readFileSync(SERVICES_FILE, "utf8");
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
+    if (!Array.isArray(parsed)) throw new Error("not a list");
 
     const seen = new Set<string>();
     const services: ServiceConfig[] = [];
@@ -55,6 +58,6 @@ export function loadServices(): ServiceConfig[] {
     return services;
   } catch (err) {
     console.error("[pulse] failed to read services.json:", err);
-    return [];
+    return null;
   }
 }

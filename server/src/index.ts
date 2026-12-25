@@ -6,9 +6,9 @@ import type { Response } from "express";
 import { loadServices, POLL_INTERVAL_MS } from "./config.js";
 import { createCensus } from "./census.js";
 import { checkService } from "./healthCheck.js";
-import { pruneRemovedServices, recordCheck, toAvgResponseMs } from "./historyStore.js";
+import { recordRound, toAvgResponseMs } from "./historyStore.js";
 import { deriveOverall, deriveState, publishing } from "./state.js";
-import type { ServiceConfig, ServiceHistory, ServiceStatus, StatusResponse } from "./types.js";
+import type { RecentCheck, ServiceConfig, ServiceHistory, ServiceStatus, StatusResponse } from "./types.js";
 // Folio's side of Dashboard's config channel, vendored with the client's elements.
 import { createConfig } from "../../client/vendor/ewo/elements/config-server.js";
 
@@ -93,24 +93,27 @@ function buildServiceStatus(service: ServiceConfig, history: ServiceHistory): Se
   };
 }
 
+/** With this moment's time, so a reader whose clock is off still knows how old the status is. */
+const published = (): StatusResponse => ({ ...cachedStatus, sentAt: Date.now() });
+
 function broadcast() {
-  const payload = JSON.stringify(cachedStatus);
+  const payload = JSON.stringify(published());
   for (const client of sseClients) {
     client.write(`event: status\ndata: ${payload}\n\n`);
   }
 }
 
-async function pollOnce() {
-  const services = loadServices();
-  pruneRemovedServices(new Set(services.map((s) => s.id)));
+let lastServices: ServiceConfig[] = [];
 
-  const results = await Promise.all(
-    services.map(async (service) => {
-      const check = await checkService(service);
-      const history = recordCheck(service.id, check);
-      return buildServiceStatus(service, history);
-    })
-  );
+async function pollOnce() {
+  // A services.json that can't be read right now: the list from before goes on being checked.
+  const loaded = loadServices();
+  const services = (lastServices = loaded ?? lastServices);
+
+  const checks = new Map<string, RecentCheck>();
+  await Promise.all(services.map(async (service) => checks.set(service.id, await checkService(service))));
+  const history = recordRound(checks, loaded !== null);
+  const results = services.map((service) => buildServiceStatus(service, history[service.id]));
 
   cachedStatus = {
     overall: deriveOverall(results.map((s) => s.state)),
@@ -131,7 +134,7 @@ app.get("/healthz", (_req, res) => {
 });
 
 app.get("/api/status", (_req, res) => {
-  res.json(cachedStatus);
+  res.json(published());
 });
 
 app.get("/api/stream", (req, res) => {
@@ -140,7 +143,7 @@ app.get("/api/stream", (req, res) => {
     "Cache-Control": "no-cache, no-transform",
     Connection: "keep-alive",
   });
-  res.write(`event: status\ndata: ${JSON.stringify(cachedStatus)}\n\n`);
+  res.write(`event: status\ndata: ${JSON.stringify(published())}\n\n`);
   sseClients.add(res);
 
   const keepAlive = setInterval(() => res.write(": ping\n\n"), 15000);
@@ -204,6 +207,8 @@ if (fs.existsSync(CLIENT_DIST)) {
 
 app.listen(PORT, () => {
   console.log(`[pulse] listening on http://localhost:${PORT}`);
-  pollOnce();
-  setInterval(pollOnce, POLL_INTERVAL_MS);
+  // A round that fails is one round: /healthz and the page tell when they keep failing.
+  const poll = () => pollOnce().catch((err) => console.error("[pulse] a round failed:", err));
+  void poll();
+  setInterval(poll, POLL_INTERVAL_MS);
 });

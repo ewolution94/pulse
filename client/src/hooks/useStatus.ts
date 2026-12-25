@@ -11,13 +11,28 @@ const GRACE_MS = 2500;
  */
 const RETRY_MS = [5000, 10000, 20000, 30000];
 
+/** Looks this often whether the stream still brings anything. */
+const WATCH_MS = 5000;
+const STATES = ["operational", "degraded", "down", "unknown"];
+
 export interface StatusView {
   status: StatusResponse | null;
   connection: ConnectionState;
-  /** When the shown status arrived, or null if it's the saved copy from an earlier visit. */
-  receivedAt: number | null;
+  /** How far the server's clock is ahead of this device's; 0 for the saved copy. */
+  clockOffset: number;
   /** The status shown is not live: the saved copy, or the last frame before the stream dropped. */
   stale: boolean;
+}
+
+/** What the page draws from is all there: storage can hold an older version's copy, or half of one. */
+function usable(s: StatusResponse | null): s is StatusResponse {
+  return (
+    Array.isArray(s?.services) &&
+    typeof s.generatedAt === "number" &&
+    typeof s.pollIntervalMs === "number" &&
+    STATES.includes(s.overall) &&
+    s.services.every((x) => typeof x?.id === "string" && typeof x.name === "string" && STATES.includes(x.state) && Array.isArray(x.days))
+  );
 }
 
 function readSaved(): StatusResponse | null {
@@ -25,7 +40,7 @@ function readSaved(): StatusResponse | null {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StatusResponse;
-    return Array.isArray(parsed?.services) && typeof parsed.generatedAt === "number" ? parsed : null;
+    return usable(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -40,7 +55,7 @@ function save(raw: string) {
 }
 
 export function useStatus(): StatusView {
-  const [live, setLive] = useState<{ status: StatusResponse; receivedAt: number } | null>(null);
+  const [live, setLive] = useState<{ status: StatusResponse; clockOffset: number } | null>(null);
   const [saved] = useState(readSaved);
   const [connection, setConnection] = useState<ConnectionState>("connecting");
   const [graceOver, setGraceOver] = useState(false);
@@ -49,11 +64,14 @@ export function useStatus(): StatusView {
     let source: EventSource | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
     let failures = 0;
+    let heardAt = Date.now();
+    let interval = 60_000;
     const grace = setTimeout(() => setGraceOver(true), GRACE_MS);
 
     const connect = () => {
       clearTimeout(retry);
       source?.close();
+      heardAt = Date.now();
       const es = new EventSource("/api/stream");
       source = es;
 
@@ -65,7 +83,10 @@ export function useStatus(): StatusView {
       es.addEventListener("status", (event) => {
         const raw = (event as MessageEvent<string>).data;
         try {
-          setLive({ status: JSON.parse(raw), receivedAt: Date.now() });
+          const status = JSON.parse(raw) as StatusResponse;
+          heardAt = Date.now();
+          interval = status.pollIntervalMs;
+          setLive({ status, clockOffset: status.sentAt ? status.sentAt - heardAt : 0 });
           setConnection("live");
           save(raw);
         } catch {
@@ -90,12 +111,21 @@ export function useStatus(): StatusView {
       if (document.visibilityState === "visible" && source?.readyState === EventSource.CLOSED) connect();
     };
 
+    // A connection can die without a word (a laptop that slept, a phone that changed networks):
+    // the stream then stays "open" and silent for good. Two rounds missed, and it's opened anew.
+    const watch = setInterval(() => {
+      if (source?.readyState !== EventSource.OPEN || Date.now() - heardAt <= 2.5 * interval) return;
+      setConnection("reconnecting");
+      connect();
+    }, WATCH_MS);
+
     connect();
     window.addEventListener("online", reconnectIfClosed);
     document.addEventListener("visibilitychange", reconnectIfClosed);
     return () => {
       clearTimeout(grace);
       clearTimeout(retry);
+      clearInterval(watch);
       source?.close();
       window.removeEventListener("online", reconnectIfClosed);
       document.removeEventListener("visibilitychange", reconnectIfClosed);
@@ -103,10 +133,10 @@ export function useStatus(): StatusView {
   }, []);
 
   if (live) {
-    return { status: live.status, connection, receivedAt: live.receivedAt, stale: connection !== "live" };
+    return { status: live.status, connection, clockOffset: live.clockOffset, stale: connection !== "live" };
   }
   if (saved && graceOver) {
-    return { status: saved, connection, receivedAt: null, stale: true };
+    return { status: saved, connection, clockOffset: 0, stale: true };
   }
-  return { status: null, connection, receivedAt: null, stale: false };
+  return { status: null, connection, clockOffset: 0, stale: false };
 }

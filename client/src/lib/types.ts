@@ -34,4 +34,6 @@ export interface StatusResponse {
   services: ServiceStatus[];
   generatedAt: number;
   pollIntervalMs: number;
+  /** The server's clock as this answer left. */
+  sentAt?: number;
 }
