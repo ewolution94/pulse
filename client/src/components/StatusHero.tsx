@@ -71,7 +71,7 @@ export function StatusHero({ status, stale, now }: StatusHeroProps) {
         {/* No label before the first status: "unknown" over "gathering status" says it twice. */}
         <p
           className={clsx(
-            "flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.2em]",
+            "flex items-center gap-2 font-mono text-[12px] sm:text-[11px] font-medium uppercase tracking-[0.2em]",
             !status && "invisible"
           )}
           style={{ color: meta.color }}

@@ -253,3 +253,9 @@
   }
 }
 
+/* The small print under the ninety days, a size a phone can read. */
+@media (max-width: 639px) {
+  ewo-ticks::part(caption) {
+    font-size: 12px;
+  }
+}

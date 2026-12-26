@@ -144,7 +144,7 @@ export default function App() {
               <span className="font-display text-lg font-semibold tracking-tight text-paper">PULSE</span>
               {/* Wraps at the comma and nowhere else, like Clinch's; tighter on a phone,
                   where the German line, the badge and the settings button share 320px. */}
-              <span className="mt-0.5 font-mono text-[10px] tracking-[0.14em] text-mist sm:tracking-[0.2em]">
+              <span className="mt-0.5 font-mono text-[12px] sm:text-[10px] tracking-[0.14em] text-mist sm:tracking-[0.2em]">
                 <span className="whitespace-nowrap">{t.tagline[0]}</span>{" "}
                 <span className="whitespace-nowrap">{t.tagline[1]}</span>
               </span>
@@ -170,7 +170,7 @@ export default function App() {
               {grouped.map(([group, services]) => (
                 <section key={group ?? "_ungrouped"} className="space-y-3">
                   {group && (
-                    <h2 className="flex items-center gap-3 font-mono text-[11px] uppercase tracking-[0.2em] text-mist">
+                    <h2 className="flex items-center gap-3 font-mono text-[12px] sm:text-[11px] uppercase tracking-[0.2em] text-mist">
                       <span>{group}</span>
                       <span className="h-px flex-1 bg-line" aria-hidden="true" />
                       <span className="mono-tabular">{services.length}</span>
@@ -190,7 +190,7 @@ export default function App() {
         </div>
 
         <footer className="mt-14 flex flex-col items-center border-t border-line-soft pt-6">
-          <p className="mono-tabular text-center text-[11px] text-mist">
+          <p className="mono-tabular text-center text-[12px] sm:text-[11px] text-mist">
             {status
               ? t.footer(Math.round(status.pollIntervalMs / 1000), formatClock(new Date(status.generatedAt), t.locale))
               : t.connecting}

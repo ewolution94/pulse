@@ -27,7 +27,7 @@ export function SettingsSheet({ open, onClose, language, theme, onLanguage, onTh
     <ewo-sheet label={t.settings.title} open={open} onclose={onClose}>
       <span slot="heading">{t.settings.title}</span>
       <section className="flex flex-col gap-4" aria-labelledby="settings-general">
-        <h3 id="settings-general" className="font-mono text-[11px] uppercase tracking-[0.2em] text-mist">
+        <h3 id="settings-general" className="font-mono text-[12px] sm:text-[11px] uppercase tracking-[0.2em] text-mist">
           {t.settings.general}
         </h3>
         <ewo-settings-basics
