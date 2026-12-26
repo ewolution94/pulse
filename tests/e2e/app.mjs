@@ -81,6 +81,7 @@ export default {
       return { PORT: String(port), PULSE_DATA_DIR: data, PULSE_POLL_INTERVAL_MS: '2000' };
     },
   },
+  align: ['header > div', 'main'],
   pages: [{ name: 'status', path: '/', ready: 'ewo-ticks' }],
   langKey: 'pulse:lang',
   // The server goes away in the update check, and its stream with it.
